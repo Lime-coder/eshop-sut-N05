@@ -1,0 +1,59 @@
+name: HW06 EShop API Tests (Newman)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "hw06-23120290/**"
+      - ".github/workflows/hw06-api-tests.yml"
+  workflow_dispatch:
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install EShop Backend dependencies
+        working-directory: backend
+        run: npm ci || npm install
+
+      - name: Install Newman and htmlextra reporter
+        run: npm install -g newman newman-reporter-htmlextra
+
+      - name: Start EShop Backend & Wait for Port 3000
+        working-directory: backend
+        run: |
+          nohup node server.js > ../server.log 2>&1 &
+          for i in $(seq 1 20); do
+            if curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/api/products | grep -q "200"; then
+              echo "EShop backend is up on port 3000"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "EShop backend failed to start"
+          cat ../server.log
+          exit 1
+
+      - name: Run Newman API Smoke Suite
+        run: |
+          mkdir -p reports
+          newman run hw06-23120290/HW06_CI_Pass.postman_collection.json \
+            -e hw06-23120290/EShop_Local.postman_environment.json \
+            -r cli,htmlextra \
+            --reporter-htmlextra-export reports/ci_newman_report.html
+
+      - name: Upload Newman HTML Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: newman-api-report-23120290
+          path: reports/ci_newman_report.html
